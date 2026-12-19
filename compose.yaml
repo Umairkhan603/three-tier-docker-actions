@@ -1,0 +1,41 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: inventory
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD}
+    volumes:
+      - data:/var/lib/postgresql/data
+      - ./db/init.sql:/docker-entrypoint-initdb.d/items.sql:ro
+    networks: [storage]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U inventory -d inventory"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  api:
+    image: ${API_IMAGE:-lab02-api:local}
+    environment:
+      PGHOST: db
+      PGDATABASE: inventory
+      PGUSER: inventory
+      PGPASSWORD: ${DB_PASSWORD:?set DB_PASSWORD}
+    depends_on:
+      db: {condition: service_healthy}
+    networks: [edge, storage]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1))"]
+      interval: 3s
+      timeout: 6s
+      retries: 20
+  web:
+    image: ${WEB_IMAGE:-lab02-web:local}
+    depends_on:
+      api: {condition: service_healthy}
+    ports: ["127.0.0.1:8080:80"]
+    networks: [edge]
+networks:
+  edge: {}
+  storage: {internal: true}
+volumes:
+  data: {}

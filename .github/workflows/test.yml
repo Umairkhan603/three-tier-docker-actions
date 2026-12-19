@@ -1,0 +1,43 @@
+name: Inventory CI
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['README.md']
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      fail_test:
+        type: boolean
+        default: false
+        description: Intentionally fail the test gate
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - working-directory: api
+        run: |
+          npm ci --ignore-scripts
+          npm run lint
+          npm test
+      - name: Negative control
+        if: inputs.fail_test
+        run: node -e "require('node:assert').equal(503,200)"
+  release-rehearsal:
+    needs: test
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: bash verify.sh

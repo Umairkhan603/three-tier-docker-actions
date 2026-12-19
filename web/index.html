@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Inventory | Lab 02</title>
+<style>
+body{background:#eef4f4;color:#143544;font:17px system-ui;margin:10vh auto;width:min(90%,640px)}
+header,li{display:flex;align-items:center;justify-content:space-between}
+small{font-weight:bold;letter-spacing:.13em;color:#076457}
+h1{font-size:clamp(32px,7vw,54px);letter-spacing:-.05em;margin:.4em 0}
+ul{padding:0;background:white;border-radius:14px}
+li{padding:20px 24px;border-bottom:1px solid #eef4f4}
+button{cursor:pointer;background:#143544;color:white;border:0;padding:12px 20px;border-radius:30px}
+</style>
+<header><small>LAB 02 / STOCKROOM</small><button>Refresh</button></header>
+<h1>Inventory</h1><p role="status"></p><ul></ul>
+<script>
+const statusLine=document.querySelector('p'),list=document.querySelector('ul');
+async function load(){
+  list.replaceChildren();
+  statusLine.textContent='Loading inventory…';
+  try{
+    const response=await fetch('/api/items',{cache:'no-store'});
+    if(!response.ok) throw Error();
+    const items=await response.json();
+    for(const item of items){
+      const row=document.createElement('li'),id=document.createElement('small');
+      id.textContent='#'+String(item.id).padStart(3,'0');
+      row.append(item.name,id);
+      list.append(row);
+    }
+    statusLine.textContent=items.length+' items · Database connected';
+  } catch {statusLine.textContent='Inventory unavailable. Try Refresh.'}
+}
+document.querySelector('button').onclick=load;
+load();
+</script></html>
