@@ -1,0 +1,52 @@
+# Reference only. Outside .github/workflows, with an additional false guard.
+name: EC2 reference
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - working-directory: api
+        run: npm ci --ignore-scripts && npm run lint && npm test
+  publish-and-deploy:
+    if: ${{ false && github.ref == 'refs/heads/main' }}
+    needs: test
+    environment: protected-ec2
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: ${{ vars.RELEASE_ROLE }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - name: Publish SHA tags and send immutable references to the prepared host
+        env:
+          INSTANCE: ${{ vars.INSTANCE_ID }}
+        run: |
+          set -euo pipefail
+          account=$(aws sts get-caller-identity --query Account --output text)
+          registry="$account.dkr.ecr.$AWS_REGION.amazonaws.com"
+          aws ecr get-login-password | docker login --username AWS --password-stdin "$registry"
+          for tier in api web; do
+            repo="lab02-$tier"
+            docker build -t "$registry/$repo:$GITHUB_SHA" "$tier"
+            docker push "$registry/$repo:$GITHUB_SHA"
+            digest=$(aws ecr describe-images --repository-name "$repo" --image-ids imageTag="$GITHUB_SHA" --query 'imageDetails[0].imageDigest' --output text)
+            [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+            printf -v "$tier" '%s' "$registry/$repo@$digest"
+          done
+          params=$(jq -nc --arg cmd "cd /opt/lab02 && bash host.sh '$AWS_REGION' '$registry' '$api' '$web'" '{commands:[$cmd]}')
+          id=$(aws ssm send-command --instance-ids "$INSTANCE" --document-name AWS-RunShellScript --parameters "$params" --query Command.CommandId --output text)
+          aws ssm wait command-executed --command-id "$id" --instance-id "$INSTANCE"
